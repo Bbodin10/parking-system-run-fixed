@@ -17,5 +17,5 @@
   "line_admin_min_priority": "CRITICAL",
   "cooldown_minutes": 15,
   "enable_sound_alert": true,
-  "updated_at": "2026-10-21T14:23:26.536Z"
+  "updated_at": "2026-10-21T14:23:26.536+00:00"
 }

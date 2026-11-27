@@ -5414,7 +5414,62 @@ function SettingsPage({ data, user, notify, reload, theme, setTheme, toggleTheme
   };
 
   // Vehicles
+  const isAdmin = user?.role === 'admin';
+  const allVehicles = useMemo(() => data.vehicles || [], [data.vehicles]);
   const userVehicles = useMemo(() => (data.vehicles || []).filter(v => v.user_id === user.id), [data.vehicles, user.id]);
+  const [vehicleTabMode, setVehicleTabMode] = useState(isAdmin ? 'all' : 'my');
+  const [vehicleSearch, setVehicleSearch] = useState('');
+  const [vehicleTypeFilter, setVehicleTypeFilter] = useState('all');
+  const [vehicleDefaultFilter, setVehicleDefaultFilter] = useState('all');
+
+  const userMap = useMemo(() => {
+    const map = {};
+    (data.users || []).forEach(u => {
+      map[u.id] = u;
+    });
+    return map;
+  }, [data.users]);
+
+  const filteredAllVehicles = useMemo(() => {
+    return allVehicles.filter(v => {
+      const owner = userMap[v.user_id];
+      const q = vehicleSearch.trim().toLowerCase();
+      if (q) {
+        const matchPlate = String(v.license_plate || '').toLowerCase().includes(q);
+        const matchBrand = String(v.brand || '').toLowerCase().includes(q);
+        const matchModel = String(v.model || '').toLowerCase().includes(q);
+        const matchColor = String(v.color || '').toLowerCase().includes(q);
+        const matchType = String(v.vehicle_type || '').toLowerCase().includes(q);
+        const matchOwnerName = String(owner?.name || '').toLowerCase().includes(q);
+        const matchOwnerEmail = String(owner?.email || '').toLowerCase().includes(q);
+        if (!matchPlate && !matchBrand && !matchModel && !matchColor && !matchType && !matchOwnerName && !matchOwnerEmail) {
+          return false;
+        }
+      }
+      if (vehicleTypeFilter !== 'all' && v.vehicle_type !== vehicleTypeFilter) {
+        return false;
+      }
+      if (vehicleDefaultFilter === 'default' && !v.is_default) {
+        return false;
+      }
+      if (vehicleDefaultFilter === 'secondary' && v.is_default) {
+        return false;
+      }
+      return true;
+    });
+  }, [allVehicles, userMap, vehicleSearch, vehicleTypeFilter, vehicleDefaultFilter]);
+
+  const vehicleStats = useMemo(() => {
+    const total = allVehicles.length;
+    const uniqueOwners = new Set(allVehicles.map(v => v.user_id)).size;
+    const typeCounts = {};
+    allVehicles.forEach(v => {
+      const t = v.vehicle_type || 'รถเก๋ง (Sedan)';
+      typeCounts[t] = (typeCounts[t] || 0) + 1;
+    });
+    return { total, uniqueOwners, typeCounts };
+  }, [allVehicles]);
+
   const [vehicleModal, setVehicleModal] = useState(false);
   const [vehicleForm, setVehicleForm] = useState({ license_plate: '', vehicle_type: 'รถเก๋ง (Sedan)', brand: '', model: '', color: '', is_default: false });
   const [savingVehicle, setSavingVehicle] = useState(false);
@@ -5630,7 +5685,7 @@ function SettingsPage({ data, user, notify, reload, theme, setTheme, toggleTheme
           className={`settings-tab-btn ${activeTab === 'vehicles' ? 'active' : ''}`}
           onClick={() => setActiveTab('vehicles')}
         >
-          <span>ยานพาหนะ ({userVehicles.length})</span>
+          <span>{isAdmin ? `ตรวจสอบยานพาหนะ (${allVehicles.length})` : `ยานพาหนะ (${userVehicles.length})`}</span>
         </button>
         {user.role === 'admin' && (
           <button
@@ -6062,80 +6117,294 @@ function SettingsPage({ data, user, notify, reload, theme, setTheme, toggleTheme
       {/* TAB 5: Vehicles Management */}
       {activeTab === 'vehicles' && (
         <section className="settings-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <div>
-              <h3 style={{ fontSize: 16, margin: 0, color: 'var(--text-strong)' }}>ยานพาหนะของฉัน ({userVehicles.length} คัน)</h3>
-              <p className="muted" style={{ fontSize: 13, margin: '2px 0 0' }}>บันทึกทะเบียนรถไว้เพื่อให้ระบบกรอกข้อมูลอัตโนมัติเมื่อทำการจอง</p>
-            </div>
-            <button
-              type="button"
-              className="button primary compact"
-              onClick={() => setVehicleModal(true)}
-            >
-              + เพิ่มยานพาหนะ
-            </button>
-          </div>
-
-          {userVehicles.length === 0 ? (
-            <div style={{ padding: '32px 16px', textAlign: 'center', background: 'var(--surface2)', borderRadius: 10, border: '1px dashed var(--border)' }}>
-              <strong style={{ fontSize: 15, color: 'var(--text-strong)', display: 'block' }}>ยังไม่มีรายการยานพาหนะ</strong>
-              <p className="muted" style={{ fontSize: 13, margin: '4px 0 14px' }}>เพิ่มยานพาหนะของคุณเพื่อความสะดวกรวดเร็วในการจองที่จอดรถ</p>
+          {/* Sub-tab switcher for admin */}
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 18, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
               <button
                 type="button"
-                className="button primary compact"
-                onClick={() => setVehicleModal(true)}
+                className={`button compact ${vehicleTabMode === 'all' ? 'primary' : 'secondary'}`}
+                onClick={() => setVehicleTabMode('all')}
+                style={{ padding: '7px 16px', fontSize: 13, fontWeight: 600 }}
               >
-                + เพิ่มรถคันแรก
+                ตรวจสอบยานพาหนะของผู้ใช้ทุกคน ({allVehicles.length})
+              </button>
+              <button
+                type="button"
+                className={`button compact ${vehicleTabMode === 'my' ? 'primary' : 'secondary'}`}
+                onClick={() => setVehicleTabMode('my')}
+                style={{ padding: '7px 16px', fontSize: 13, fontWeight: 600 }}
+              >
+                ยานพาหนะส่วนตัวของฉัน ({userVehicles.length})
               </button>
             </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-              {userVehicles.map(v => (
-                <div key={v.id} style={{
-                  background: 'var(--surface2)',
-                  border: `1.5px solid ${v.is_default ? 'var(--cyan)' : 'var(--border)'}`,
-                  borderRadius: 10,
-                  padding: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  position: 'relative'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: 16, color: 'var(--text-strong)', fontFamily: 'JetBrains Mono' }}>
-                      {v.license_plate}
-                    </strong>
-                    {v.is_default && (
-                      <span className="badge available" style={{ fontSize: 11 }}>คันหลัก</span>
-                    )}
-                  </div>
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    ชนิด: <strong style={{ color: 'var(--text)' }}>{v.vehicle_type || 'รถเก๋ง (Sedan)'}</strong>
-                    {(v.brand || v.model) && ` · ${[v.brand, v.model].filter(Boolean).join(' ')}`}
-                    {v.color && ` (${v.color})`}
-                  </span>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-                    {!v.is_default && (
-                      <button
-                        type="button"
-                        className="button compact secondary"
-                        style={{ fontSize: 11, flex: 1 }}
-                        onClick={() => handleSetDefaultVehicle(v.id)}
-                      >
-                        ตั้งเป็นคันหลัก
-                      </button>
-                    )}
+          )}
+
+          {isAdmin && vehicleTabMode === 'all' ? (
+            <div>
+              {/* Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <h3 style={{ fontSize: 16, margin: 0, color: 'var(--text-strong)' }}>ตรวจสอบยานพาหนะของผู้ใช้ทุกคน</h3>
+                  <p className="muted" style={{ fontSize: 13, margin: '3px 0 0' }}>
+                    ตรวจสอบและจัดการข้อมูลยานพาหนะที่ผู้ใช้ทุกคนบันทึกไว้ในระบบ
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => reload?.()}
+                  >
+                    รีเฟรชข้อมูล
+                  </button>
+                </div>
+              </div>
+
+              {/* Summary Stats */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
+                <div style={{ background: 'var(--surface2)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                  <span className="muted" style={{ fontSize: 11, display: 'block', textTransform: 'uppercase', letterSpacing: '.05em' }}>ยานพาหนะทั้งหมด</span>
+                  <strong style={{ fontSize: 20, color: 'var(--text-strong)', display: 'block', marginTop: 4 }}>{allVehicles.length} คัน</strong>
+                </div>
+                <div style={{ background: 'var(--surface2)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                  <span className="muted" style={{ fontSize: 11, display: 'block', textTransform: 'uppercase', letterSpacing: '.05em' }}>ผู้ใช้ที่ลงทะเบียนรถ</span>
+                  <strong style={{ fontSize: 20, color: 'var(--cyan)', display: 'block', marginTop: 4 }}>{vehicleStats.uniqueOwners} คน</strong>
+                </div>
+                <div style={{ background: 'var(--surface2)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                  <span className="muted" style={{ fontSize: 11, display: 'block', textTransform: 'uppercase', letterSpacing: '.05em' }}>รถเก๋ง (Sedan)</span>
+                  <strong style={{ fontSize: 20, color: 'var(--text-strong)', display: 'block', marginTop: 4 }}>{vehicleStats.typeCounts['รถเก๋ง (Sedan)'] || 0} คัน</strong>
+                </div>
+                <div style={{ background: 'var(--surface2)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                  <span className="muted" style={{ fontSize: 11, display: 'block', textTransform: 'uppercase', letterSpacing: '.05em' }}>ประเภทอื่นๆ</span>
+                  <strong style={{ fontSize: 20, color: 'var(--text-strong)', display: 'block', marginTop: 4 }}>{allVehicles.length - (vehicleStats.typeCounts['รถเก๋ง (Sedan)'] || 0)} คัน</strong>
+                </div>
+              </div>
+
+              {/* Filters toolbar */}
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16, background: 'var(--surface2)', padding: 12, borderRadius: 8, border: '1px solid var(--border)' }}>
+                <div style={{ flex: '1 1 240px', position: 'relative' }}>
+                  <input
+                    type="text"
+                    placeholder="ค้นหาทะเบียน, ยี่ห้อ, รุ่น, สี, ชื่อเจ้าของ, อีเมล..."
+                    value={vehicleSearch}
+                    onChange={(e) => setVehicleSearch(e.target.value)}
+                    style={{ width: '100%', paddingRight: vehicleSearch ? 30 : 10, boxSizing: 'border-box' }}
+                  />
+                  {vehicleSearch && (
                     <button
                       type="button"
-                      className="button compact danger"
-                      style={{ fontSize: 11, padding: '4px 10px' }}
-                      onClick={() => handleDeleteVehicle(v.id, v.license_plate)}
+                      onClick={() => setVehicleSearch('')}
+                      style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: 16 }}
                     >
-                      ลบ
+                      ×
                     </button>
-                  </div>
+                  )}
                 </div>
-              ))}
+                <select
+                  value={vehicleTypeFilter}
+                  onChange={(e) => setVehicleTypeFilter(e.target.value)}
+                  style={{ flex: '0 0 auto', padding: '8px 12px', minWidth: 160 }}
+                >
+                  <option value="all">ทุกประเภทรถ</option>
+                  <option value="รถเก๋ง (Sedan)">รถเก๋ง (Sedan)</option>
+                  <option value="รถสปอร์ต (Sport)">รถสปอร์ต (Sport)</option>
+                  <option value="SUV / PPV">SUV / PPV</option>
+                  <option value="รถกระบะ (Pickup)">รถกระบะ (Pickup)</option>
+                  <option value="รถตู้ (Van)">รถตู้ (Van)</option>
+                  <option value="รถจักรยานยนต์ (Motorcycle)">รถจักรยานยนต์ (Motorcycle)</option>
+                </select>
+                <select
+                  value={vehicleDefaultFilter}
+                  onChange={(e) => setVehicleDefaultFilter(e.target.value)}
+                  style={{ flex: '0 0 auto', padding: '8px 12px', minWidth: 140 }}
+                >
+                  <option value="all">ทุกสถานะ</option>
+                  <option value="default">เฉพาะคันหลัก</option>
+                  <option value="secondary">เฉพาะคันรอง</option>
+                </select>
+                {(vehicleSearch || vehicleTypeFilter !== 'all' || vehicleDefaultFilter !== 'all') && (
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => {
+                      setVehicleSearch('');
+                      setVehicleTypeFilter('all');
+                      setVehicleDefaultFilter('all');
+                    }}
+                    style={{ fontSize: 12 }}
+                  >
+                    ล้างตัวกรอง
+                  </button>
+                )}
+              </div>
+
+              {/* Table or Empty */}
+              {filteredAllVehicles.length === 0 ? (
+                <div style={{ padding: '32px 16px', textAlign: 'center', background: 'var(--surface2)', borderRadius: 10, border: '1px dashed var(--border)' }}>
+                  <strong style={{ fontSize: 15, color: 'var(--text-strong)', display: 'block' }}>ไม่พบข้อมูลยานพาหนะ</strong>
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
+                    {allVehicles.length === 0 ? 'ยังไม่มีผู้ใช้งานลงทะเบียนยานพาหนะในระบบ' : 'ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหาหรือตัวกรอง'}
+                  </p>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '16%' }}>เลขทะเบียน</th>
+                        <th style={{ width: '22%' }}>ประเภท & รายละเอียด</th>
+                        <th style={{ width: '25%' }}>เจ้าของยานพาหนะ</th>
+                        <th style={{ width: '12%' }}>สถานะ</th>
+                        <th style={{ width: '15%' }}>วันที่ลงทะเบียน</th>
+                        <th style={{ width: '10%', textAlign: 'center' }}>จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredAllVehicles.map((v) => {
+                        const owner = userMap[v.user_id];
+                        const details = [v.brand, v.model].filter(Boolean).join(' ');
+                        const dateStr = v.created_at
+                          ? new Date(v.created_at).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Bangkok' })
+                          : '-';
+                        return (
+                          <tr key={v.id}>
+                            <td>
+                              <strong style={{ fontSize: 15, color: 'var(--text-strong)', fontFamily: 'JetBrains Mono', letterSpacing: '.02em' }}>
+                                {v.license_plate}
+                              </strong>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-strong)' }}>
+                                  {v.vehicle_type || 'รถเก๋ง (Sedan)'}
+                                </span>
+                                {(details || v.color) && (
+                                  <span className="muted" style={{ fontSize: 11.5 }}>
+                                    {details ? details : ''}{details && v.color ? ' · ' : ''}{v.color ? `สี${v.color}` : ''}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>
+                                  {owner?.name || 'ไม่ระบุชื่อ'}
+                                </span>
+                                <span className="muted" style={{ fontSize: 11.5, fontFamily: 'JetBrains Mono' }}>
+                                  {owner?.email || v.user_id}
+                                </span>
+                                {owner?.role === 'admin' && (
+                                  <span style={{ fontSize: 10.5, color: 'var(--cyan)', fontWeight: 600 }}>ผู้ดูแลระบบ</span>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              {v.is_default ? (
+                                <span className="badge available" style={{ fontSize: 11 }}>คันหลัก</span>
+                              ) : (
+                                <span className="muted" style={{ fontSize: 12 }}>คันรอง</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="muted" style={{ fontSize: 12 }}>{dateStr}</span>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <button
+                                type="button"
+                                className="button compact danger"
+                                style={{ fontSize: 11, padding: '4px 10px' }}
+                                onClick={() => handleDeleteVehicle(v.id, v.license_plate)}
+                              >
+                                ลบ
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div>
+              {/* User Personal Vehicles */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <div>
+                  <h3 style={{ fontSize: 16, margin: 0, color: 'var(--text-strong)' }}>ยานพาหนะของฉัน ({userVehicles.length} คัน)</h3>
+                  <p className="muted" style={{ fontSize: 13, margin: '2px 0 0' }}>บันทึกทะเบียนรถไว้เพื่อให้ระบบกรอกข้อมูลอัตโนมัติเมื่อทำการจอง</p>
+                </div>
+                <button
+                  type="button"
+                  className="button primary compact"
+                  onClick={() => setVehicleModal(true)}
+                >
+                  + เพิ่มยานพาหนะ
+                </button>
+              </div>
+
+              {userVehicles.length === 0 ? (
+                <div style={{ padding: '32px 16px', textAlign: 'center', background: 'var(--surface2)', borderRadius: 10, border: '1px dashed var(--border)' }}>
+                  <strong style={{ fontSize: 15, color: 'var(--text-strong)', display: 'block' }}>ยังไม่มีรายการยานพาหนะ</strong>
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 14px' }}>เพิ่มยานพาหนะของคุณเพื่อความสะดวกรวดเร็วในการจองที่จอดรถ</p>
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    onClick={() => setVehicleModal(true)}
+                  >
+                    + เพิ่มรถคันแรก
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+                  {userVehicles.map(v => (
+                    <div key={v.id} style={{
+                      background: 'var(--surface2)',
+                      border: `1.5px solid ${v.is_default ? 'var(--cyan)' : 'var(--border)'}`,
+                      borderRadius: 10,
+                      padding: 14,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      position: 'relative'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: 16, color: 'var(--text-strong)', fontFamily: 'JetBrains Mono' }}>
+                          {v.license_plate}
+                        </strong>
+                        {v.is_default && (
+                          <span className="badge available" style={{ fontSize: 11 }}>คันหลัก</span>
+                        )}
+                      </div>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        ชนิด: <strong style={{ color: 'var(--text)' }}>{v.vehicle_type || 'รถเก๋ง (Sedan)'}</strong>
+                        {(v.brand || v.model) && ` · ${[v.brand, v.model].filter(Boolean).join(' ')}`}
+                        {v.color && ` (${v.color})`}
+                      </span>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                        {!v.is_default && (
+                          <button
+                            type="button"
+                            className="button compact secondary"
+                            style={{ fontSize: 11, flex: 1 }}
+                            onClick={() => handleSetDefaultVehicle(v.id)}
+                          >
+                            ตั้งเป็นคันหลัก
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button compact danger"
+                          style={{ fontSize: 11, padding: '4px 10px' }}
+                          onClick={() => handleDeleteVehicle(v.id, v.license_plate)}
+                        >
+                          ลบ
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

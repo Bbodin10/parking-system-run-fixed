@@ -738,12 +738,16 @@ app.post('/api/bookings', auth, async (req, res) => {
 // ─── Vehicles API (เพิ่ม, ลบ, แก้ไข ข้อมูลยานพาหนะ) ───
 app.get('/api/vehicles', auth, async (req, res) => {
   try {
-    const { data, error } = await db.from('vehicles').select('*').eq('user_id', req.user.id).order('is_default', { ascending: false }).order('created_at', { ascending: false });
+    let query = db.from('vehicles').select('*');
+    if (req.user.role !== 'admin' || req.query.self === 'true') {
+      query = query.eq('user_id', req.user.id);
+    }
+    const { data, error } = await query.order('is_default', { ascending: false }).order('created_at', { ascending: false });
     if (!error && Array.isArray(data)) return res.json(data);
-    const fallback = readFallbackVehicles().filter(v => v.user_id === req.user.id);
+    const fallback = readFallbackVehicles().filter(v => (req.user.role === 'admin' && req.query.self !== 'true') || v.user_id === req.user.id);
     res.json(fallback);
   } catch (e) {
-    const fallback = readFallbackVehicles().filter(v => v.user_id === req.user.id);
+    const fallback = readFallbackVehicles().filter(v => (req.user.role === 'admin' && req.query.self !== 'true') || v.user_id === req.user.id);
     res.json(fallback);
   }
 });
@@ -837,7 +841,9 @@ app.delete('/api/vehicles/:id', auth, async (req, res) => {
   try {
     const vid = req.params.id;
     try {
-      await db.from('vehicles').delete().eq('id', vid).eq('user_id', req.user.id);
+      let q = db.from('vehicles').delete().eq('id', vid);
+      if (req.user.role !== 'admin') q = q.eq('user_id', req.user.id);
+      await q;
     } catch (ignore) { }
     const all = readFallbackVehicles().filter(v => !(v.id === vid && (v.user_id === req.user.id || req.user.role === 'admin')));
     writeFallbackVehicles(all);
